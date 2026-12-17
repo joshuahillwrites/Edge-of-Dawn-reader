@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Edge of Dawn — Sample</title>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f4f1eb; color: #24211d; font-family: Georgia, 'Times New Roman', serif; }
+    header { padding: 18px 16px 12px; text-align: center; background: #29251f; color: #fff; }
+    header h1 { margin: 0; font-size: 1.2rem; font-weight: normal; letter-spacing: .04em; }
+    header p { margin: 6px 0 0; font-size: .9rem; color: #e1d8ca; }
+    main { max-width: 900px; margin: 0 auto; padding: 12px; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin: 4px 0 12px; }
+    button, select, a.control { font: 16px system-ui, sans-serif; border: 1px solid #8b8173; border-radius: 6px; padding: 8px 12px; background: #fff; color: #24211d; text-decoration: none; }
+    button:disabled { opacity: .45; }
+    #viewer { height: min(72vh, 850px); min-height: 430px; background: #fff; border: 1px solid #d4cec4; border-radius: 6px; box-shadow: 0 2px 10px #00000012; overflow: hidden; }
+    #status { min-height: 1.5em; margin: 10px 4px; text-align: center; font: 14px system-ui, sans-serif; color: #625b52; }
+    .bottom { display: flex; justify-content: center; gap: 10px; margin: 8px 0 18px; }
+    @media (max-width: 520px) { main { padding: 8px; } #viewer { height: 70vh; min-height: 390px; } button, select, a.control { font-size: 14px; padding: 8px 10px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>A sample from EDGE OF DAWN</h1>
+    <p>by Joshua Hill</p>
+  </header>
+  <main>
+    <div class="toolbar" aria-label="Reader controls">
+      <button id="prev" type="button" disabled>Previous</button>
+      <select id="chapters" aria-label="Choose a chapter" disabled>
+        <option value="">Loading chapters…</option>
+      </select>
+      <button id="next" type="button" disabled>Next</button>
+    </div>
+    <div class="toolbar">
+      <button id="smaller" type="button" disabled>A−</button>
+      <button id="larger" type="button" disabled>A+</button>
+      <a class="control" href="./edge-of-dawn-sample.epub" download>Download EPUB</a>
+    </div>
+    <div id="viewer" aria-label="Book text"></div>
+    <div id="status" role="status">Loading your sample…</div>
+    <div class="bottom">
+      <button id="prevBottom" type="button" disabled>Previous</button>
+      <button id="nextBottom" type="button" disabled>Next</button>
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/epubjs/dist/epub.min.js"></script>
+  <script>
+    (async function () {
+      const status = document.getElementById('status');
+      const prev = document.getElementById('prev');
+      const next = document.getElementById('next');
+      const prevBottom = document.getElementById('prevBottom');
+      const nextBottom = document.getElementById('nextBottom');
+      const chapters = document.getElementById('chapters');
+      const smaller = document.getElementById('smaller');
+      const larger = document.getElementById('larger');
+      let book;
+      let rendition;
+      let fontSize = 100;
+
+      function setNavigationEnabled(enabled) {
+        [prev, next, prevBottom, nextBottom, chapters, smaller, larger].forEach(el => el.disabled = !enabled);
+      }
+      function showError(error) {
+        console.error('Reader initialization failed:', error);
+        status.textContent = 'Sorry, the sample could not be opened. Please refresh the page or use Download EPUB.';
+      }
+      function goPrevious() { if (rendition) rendition.prev(); }
+      function goNext() { if (rendition) rendition.next(); }
+
+      try {
+        if (typeof ePub !== 'function') throw new Error('The EPUB reader library did not load.');
+        status.textContent = 'Downloading your sample…';
+        const response = await fetch('./edge-of-dawn-sample.epub');
+        if (!response.ok) throw new Error('EPUB download failed: HTTP ' + response.status);
+        const epubData = await response.arrayBuffer();
+        if (!epubData || epubData.byteLength === 0) throw new Error('The EPUB file was empty.');
+
+        status.textContent = 'Opening your sample…';
+        book = ePub(epubData);
+        await book.ready;
+
+        rendition = book.renderTo('viewer', {
+          width: '100%',
+          height: '100%',
+          spread: 'none',
+          flow: 'paginated'
+        });
+        rendition.themes.default({
+          'body': { 'font-family': 'Georgia, serif', 'line-height': '1.55', 'color': '#24211d' },
+          'p': { 'line-height': '1.55' }
+        });
+        await rendition.display();
+
+        const navigation = await book.loaded.navigation;
+        const toc = navigation && navigation.toc ? navigation.toc : [];
+        chapters.innerHTML = '';
+        const firstOption = document.createElement('option');
+        firstOption.value = '';
+        firstOption.textContent = 'Choose a chapter';
+        chapters.appendChild(firstOption);
+        toc.forEach(item => {
+          const option = document.createElement('option');
+          option.value = item.href;
+          option.textContent = item.label;
+          chapters.appendChild(option);
+        });
+        chapters.addEventListener('change', () => {
+          if (chapters.value) rendition.display(chapters.value);
+        });
+
+        prev.addEventListener('click', goPrevious);
+        prevBottom.addEventListener('click', goPrevious);
+        next.addEventListener('click', goNext);
+        nextBottom.addEventListener('click', goNext);
+        smaller.addEventListener('click', () => {
+          fontSize = Math.max(70, fontSize - 10);
+          rendition.themes.fontSize(fontSize + '%');
+        });
+        larger.addEventListener('click', () => {
+          fontSize = Math.min(160, fontSize + 10);
+          rendition.themes.fontSize(fontSize + '%');
+        });
+        rendition.on('relocated', location => {
+          const current = location && location.start && location.start.href;
+          if (current) {
+            const match = Array.from(chapters.options).find(option => option.value === current);
+            chapters.value = match ? current : '';
+          }
+        });
+        setNavigationEnabled(true);
+        status.textContent = 'Sample loaded. Enjoy reading!';
+      } catch (error) {
+        showError(error);
+      }
+    })();
+  </script>
+</body>
+</html>
